@@ -1,0 +1,95 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isSuperAdmin() {
+      return isSignedIn() && request.auth.token.superadmin == true;
+    }
+
+    function isCoachingOwner(coachingId) {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/coachings/$(coachingId))
+        && get(/databases/$(database)/documents/coachings/$(coachingId)).data.gmail
+           == request.auth.token.email;
+    }
+
+    function isNotSuspended(coachingId) {
+      return get(/databases/$(database)/documents/coachings/$(coachingId)).data.suspended != true;
+    }
+
+    // Platform Global Config (Read public banner/maintenance; Write Super Admin only)
+    match /rajvedi_platform/{docId} {
+      allow read: if true;
+      allow write: if isSuperAdmin();
+    }
+
+    // Public Approved Coachings Directory (Read-only for students; private fields excluded)
+    match /coachings/{coachingId} {
+      allow read: if isSuperAdmin()
+        || isCoachingOwner(coachingId)
+        || (resource.data.approved == true && resource.data.suspended != true);
+
+      allow create: if isSuperAdmin()
+        || (isSignedIn()
+            && request.resource.data.approved == false
+            && request.resource.data.manualRank == null
+            && request.resource.data.dataLocked == false
+            && request.resource.data.kycVerified == false);
+
+      allow update: if isSuperAdmin()
+        || (isCoachingOwner(coachingId)
+            && isNotSuspended(coachingId)
+            && resource.data.dataLocked != true
+            // Prevent self-approving, self-verifying KYC, or faking manualRank
+            && request.resource.data.approved == resource.data.approved
+            && request.resource.data.kycVerified == resource.data.kycVerified
+            && request.resource.data.manualRank == resource.data.manualRank
+            && request.resource.data.dataLocked == resource.data.dataLocked
+            && request.resource.data.suspended == resource.data.suspended);
+
+      allow delete: if isSuperAdmin();
+
+      // Private Students Subcollection (NEVER publicly readable — DPDP Act 2023)
+      match /students/{studentId} {
+        allow read, write: if isSuperAdmin()
+          || (isCoachingOwner(coachingId) && isNotSuspended(coachingId)
+              && get(/databases/$(database)/documents/coachings/$(coachingId)).data.dataLocked != true);
+      }
+
+      // Attendance Subcollection
+      match /attendance/{attId} {
+        allow read, write: if isSuperAdmin()
+          || (isCoachingOwner(coachingId) && isNotSuspended(coachingId));
+      }
+
+      // Study Notes Subcollection
+      match /notes/{noteId} {
+        allow read, write: if isSuperAdmin()
+          || (isCoachingOwner(coachingId) && isNotSuspended(coachingId));
+      }
+
+      // Demo Leads Subcollection (Students can submit new demo; only owner/coaching reads)
+      match /demos/{demoId} {
+        allow create: if isSuperAdmin()
+          || (request.resource.data.status == 'DEMO BOOKED'
+              && request.resource.data.consentVersion == 'DPDP-2023-v1');
+        allow read, update, delete: if isSuperAdmin()
+          || isCoachingOwner(coachingId);
+      }
+    }
+
+    // Abuse Reports & DPDP Erasure Requests (Public submit; Super Admin review only)
+    match /reports/{reportId} {
+      allow create: if true;
+      allow read, update, delete: if isSuperAdmin();
+    }
+    match /erasureRequests/{reqId} {
+      allow create: if true;
+      allow read, update, delete: if isSuperAdmin();
+    }
+  }
+}
