@@ -25,7 +25,6 @@ A plug-and-play Coaching Management ERP and locality-wise Student Discovery Port
 
 1. **Live Web App:** Open https://rajvedi-erp.web.app
 2. **Local Development:**
-   ```bash
-   git clone https://github.com/rahulrajvedi/rajvedi-erp.git
+   ``git clone https://github.com/rahulrajvedi/rajvedi-erp.git
 cd rajvedi-erp
 git pull origin main
